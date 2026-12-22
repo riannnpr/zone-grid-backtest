@@ -1,0 +1,12 @@
+# Contoh: grid persen untuk koin murah, profit dalam USDC
+name: PUMP grid 2%
+pair: UPUMP/USDC
+profit_in: usdc
+range_top: 0.00229
+range_bottom: 0.00092
+step_pct: 2
+zones:
+  - {from: 0.0009, to: 0.0023, sell_pct: 100, usdc: 11}
+budget_usdc: 300
+max_layers: 25
+maker_fee: 0.0004

@@ -1,0 +1,14 @@
+# Contoh: HYPE akumulasi per zona (sama formatnya dengan pairs/*.yaml SpotGrid)
+name: zona 50/75/100
+pair: HYPE/USDC
+profit_in: coin          # coin = simpan sisa sebagai koin, usdc = jual semua (profit USDC)
+range_top: 89
+range_bottom: 49
+step: 0.5                # jarak antar level dalam USDC (atau pakai step_pct)
+zones:                   # sell_pct = % MODAL level yang dijual saat TP, usdc = modal per level
+  - {from: 49, to: 65, sell_pct: 50, usdc: 22}
+  - {from: 65.5, to: 75, sell_pct: 75, usdc: 15.5}
+  - {from: 75.5, to: 89, sell_pct: 100, usdc: 12}
+budget_usdc: 1000        # modal awal (bisa ditimpa --cash)
+max_layers: 25
+maker_fee: 0.0004

@@ -1,0 +1,14 @@
+# Variasi: lebih agresif menyimpan koin saat harga murah
+name: zona 30/60/100
+pair: HYPE/USDC
+profit_in: coin
+range_top: 89
+range_bottom: 49
+step: 0.5
+zones:
+  - {from: 49, to: 65, sell_pct: 30, usdc: 35}
+  - {from: 65.5, to: 75, sell_pct: 60, usdc: 18}
+  - {from: 75.5, to: 89, sell_pct: 100, usdc: 12}
+budget_usdc: 1000
+max_layers: 25
+maker_fee: 0.0004
