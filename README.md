@@ -4,7 +4,7 @@ Backtest a **zone-based accumulation grid** on historical prices and compare it 
 *Uji grid akumulasi per zona di data harga historis — bandingkan dengan grid biasa dan beli langsung.*
 
 Built for spot grid bots on **Hyperliquid**, but works with any price data (CSV).
-
+![Contoh hasil: HYPE Jun–Des 2026, modal $1000](grafik.png)
 ---
 
 ## Idenya
