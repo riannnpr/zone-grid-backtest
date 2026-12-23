@@ -4,7 +4,21 @@ Backtest a **zone-based accumulation grid** on historical prices and compare it 
 *Uji grid akumulasi per zona di data harga historis — bandingkan dengan grid biasa dan beli langsung.*
 
 Built for spot grid bots on **Hyperliquid**, but works with any price data (CSV).
-![Contoh hasil: HYPE Jun–Des 2026, modal $1000](grafik.png)
+
+![Contoh hasil: HYPE 26 Jun – 23 Des 2026, modal $1000](grafik.png)
+
+Contoh di atas: HYPE/USDC, candle 1 jam, 26 Jun – 23 Des 2026, modal $1.000, tanpa setoran.
+
+| Strategi | HYPE | Nilai akhir | Hasil | Rugi terdalam |
+|---|---|---|---|---|
+| zona 50/75/100 | 15,68 | $1.042,82 | +4,3% | -$193,42 |
+| zona 30/60/100 | 15,82 | $1.049,94 | +5,0% | -$185,21 |
+| grid standar (jual 100%) | 14,39 | $958,39 | -4,2% | -$209,59 |
+| beli langsung (hold) | 15,61 | $1.035,64 | +3,6% | -$202,00 |
+
+Grid zona di periode ini hanya sedikit di atas beli langsung, karena modalnya sudah hampir habis menjadi koin
+dalam sekitar 10 hari pertama. Periode, range, atau setoran yang berbeda bisa memberi urutan yang berbeda.
+
 ---
 
 ## Idenya
@@ -26,7 +40,7 @@ Makin murah harganya, makin banyak koin yang ditahan. Alat ini menjawab pertanya
 Dengan modal dan jadwal setoran yang **sama**:
 
 1. setiap config yang kamu berikan (`--config`, boleh beberapa)
-2. **grid standar**: config pertama, tapi semua zona jual 100% (profit USDC)
+2. **grid standar**: config pertama, tapi semua zona jual 100% (dilewati kalau config itu sudah `profit_in: usdc`)
 3. **beli langsung (hold)**: setiap USDC yang masuk langsung dibelikan koin
 
 Hasilnya:
@@ -34,12 +48,12 @@ Hasilnya:
 | Kolom | Arti |
 |---|---|
 | Koin / USDC | posisi di akhir periode (USDC termasuk yang sedang dipesan buy) |
-| Harga rata2 | biaya efektif per koin = (modal masuk − USDC tersisa) ÷ koin |
+| Harga rata2 | biaya efektif per koin = (modal masuk − USDC tersisa) ÷ koin. Tanda `-` berarti tidak ada koin, atau modal sudah kembali semua |
 | Nilai akhir, Hasil | nilai portofolio di harga terakhir, dan % terhadap modal masuk |
-| Rugi terdalam | selisih terburuk nilai portofolio vs modal yang sudah masuk |
+| Rugi terdalam | selisih terburuk nilai portofolio vs modal yang sudah masuk, dihitung sampai titik terendah candle |
 | Buy, Siklus | jumlah buy terisi dan TP terisi |
 
-File `results/grafik.png` menampilkan nilai portofolio semua strategi beserta harganya,
+File `results/grafik.png` menampilkan nilai portofolio, jumlah koin terkumpul, dan harga,
 `results/ringkasan.csv` berisi tabel di atas, dan `results/kurva_nilai.csv` berisi nilai per candle.
 
 ## Pasang & jalankan (Windows)
@@ -66,6 +80,8 @@ python backtest.py --config configs/hype_zona.yaml --csv harga_saya.csv
 | `--cash` | modal awal (default: `budget_usdc` config pertama) |
 | `--deposit`, `--deposit-every` | setoran rutin, mis. `--deposit 200 --deposit-every 7` |
 | `--csv` | pakai data sendiri (kolom `time, open, high, low, close`, ekspor TradingView juga bisa) |
+| `--sz-decimals` | desimal ukuran order, untuk dipakai bersama `--csv` (default 2, seperti HYPE) |
+| `--out` | folder hasil (default `results`) |
 | `--no-baseline` | tanpa grid standar & beli langsung |
 
 Data diambil dari API publik Hyperliquid (tanpa API key). Hyperliquid hanya menyimpan **5000 candle terakhir**
@@ -99,6 +115,10 @@ Pengguna SpotGrid bisa langsung memakai `pairs\HYPE.yaml` miliknya.
 - Dana mengikuti harga: kalau USDC kurang, level **terdekat** ke harga didahulukan.
 - Harga di atas range: tidak membeli, USDC menunggu. Di bawah range: menunggu, TP tetap terpasang.
 - Fee maker dipotong dari koin saat buy dan dari USDC saat jual. Ukuran order dibulatkan ke lot (HYPE: 0,01), minimal $10.
+- Porsi jual yang nilainya di bawah minimal order dinaikkan ke minimal order. Kalau ini terjadi, alat menampilkan
+  peringatan beserta modal per level yang dibutuhkan.
+- Harga level dan TP dibulatkan ke 5 angka penting, sesuai aturan Hyperliquid.
+- Kalau harga melompat antar candle (data bolong), order yang dilewati dianggap terisi di harga order itu.
 - Di dalam candle, harga diasumsikan bergerak O→L→H→C untuk candle naik dan O→H→L→C untuk candle turun.
 
 ## Keterbatasan
@@ -115,7 +135,8 @@ python tests/test_engine.py
 ```
 
 Mengecek akuntansi USDC & koin di setiap langkah (8 seed acak × 3000 candle + setoran), kasus hitungan tangan,
-pembacaan config SpotGrid, CSV, dan parsing data Hyperliquid.
+lompatan harga, setoran, pemeriksaan config, pembacaan config SpotGrid, CSV, dan parsing data Hyperliquid.
+Tes tidak membutuhkan internet.
 
 ## Lisensi
 

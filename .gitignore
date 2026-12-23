@@ -1,0 +1,13 @@
+# Lingkungan Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Data harga dan hasil backtest (dibuat ulang setiap dijalankan)
+data/
+results/
+
+# Sampah Windows / editor
+Thumbs.db
+desktop.ini

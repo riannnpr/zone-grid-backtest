@@ -107,7 +107,6 @@ tz_offset: 8
 sp = os.path.join(d, "S.yaml"); open(sp, "w").write(spot)
 assert bt.load_config(sp)["budget_usdc"] == 200
 print("6) baca pairs/HYPE.yaml SpotGrid: OK")
-print("SEMUA LULUS")
 
 # --- 7) pengambilan data Hyperliquid (respons tiruan sesuai format API resmi)
 calls = []
@@ -128,4 +127,53 @@ assert szd == 2 and 715 <= len(cs) <= 721 and cs[0][1] == 60.0
 assert os.path.exists(os.path.join(d, "data", "HYPE-USDC_1h.csv"))
 assert bt.resolve_spot("HYPE") == ("HYPE", None)
 print("7) ambil data Hyperliquid (tiruan): HYPE/USDC -> @107, szDecimals 2, cache CSV: OK")
-print("SEMUA LULUS (termasuk data)")
+
+# --- 8) harga melompat antar candle: order yang dilewati tetap terisi
+g = bt.ZoneGrid(cfg, 2)
+bt.run([g], [(0, 60.2, 60.2, 59.9, 59.95), (1, 61, 61, 61, 61)], 1000)
+assert (g.buys, g.cycles) == (1, 1), (g.buys, g.cycles)
+g = bt.ZoneGrid(cfg, 2)
+bt.run([g], [(0, 60.2, 60.2, 60.1, 60.2), (1, 59.7, 59.7, 59.7, 59.7)], 1000)
+assert g.buys == 1, g.buys
+print("8) harga melompat antar candle: buy & TP yang dilewati terisi: OK")
+
+# --- 9) setoran lebih sering dari candle tidak ada yang hilang
+h = bt.BuyAndHold(0.0)
+bt.run([h], [(i * 86_400_000, 10, 10, 10, 10) for i in range(10)], 100, deposit=10, deposit_every_days=0.5)
+assert abs(h.invested - 280) < 1e-9, h.invested
+print("9) setoran tiap 0,5 hari di candle harian: OK")
+
+# --- 10) rugi terdalam memakai titik terendah candle, bukan hanya harga penutupan
+h = bt.BuyAndHold(0.0)
+bt.run([h], [(0, 10, 10, 10, 10), (1, 10, 11, 5, 10)], 100)
+assert abs(h.worst + 50) < 1e-9, h.worst
+print("10) rugi terdalam dihitung di titik terendah candle: OK")
+
+# --- 11) config salah ditolak, porsi jual di bawah minimal order diperingatkan
+def rejected(**ubah):
+    q = os.path.join(d, "salah.yaml")
+    with open(q, "w") as f:
+        yaml.safe_dump(dict(ZONA, **ubah), f)
+    try:
+        bt.load_config(q)
+    except SystemExit:
+        return True
+    return False
+zona1 = ZONA["zones"][0]
+assert not rejected()
+assert rejected(range_top=40) and rejected(step=-0.5) and rejected(step="abc") and rejected(profit_in="koin")
+assert rejected(zones=[]) and rejected(zones=[dict(zona1, sell_pct=150)]) and rejected(zones=[{"from": 49, "to": 65}])
+kecil = bt.ZoneGrid(dict(ZONA, zones=[dict(zona1, to=89, sell_pct=30)]), 2)
+assert any("butuh usdc ≥ 34" in w for w in kecil.warn), kecil.warn
+assert not bt.ZoneGrid(ZONA, 2).warn, "contoh bawaan tidak boleh memunculkan peringatan"
+print("11) config salah ditolak, porsi jual terlalu kecil diperingatkan: OK")
+
+# --- 12) harga koin murah & aturan 5 angka penting
+assert bt.round_price(0.00224509) == 0.0022451 and bt.round_price(100512.4) == 100512
+assert bt.fmt_price(0.0025697) == "$0.00257" and bt.fmt_money(-0.42) == "-$0.42"
+usdc_rows = bt.main(["--config", cp, "--csv", p, "--out", os.path.join(d, "out2")])
+with open(cp, "w") as f:
+    yaml.safe_dump(dict(ZONA, profit_in="usdc"), f)
+assert len(bt.main(["--config", cp, "--csv", p, "--out", os.path.join(d, "out3")])) == len(usdc_rows) - 1
+print("12) format harga kecil & grid standar tidak kembar: OK")
+print("SEMUA LULUS")
