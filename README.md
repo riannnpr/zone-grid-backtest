@@ -17,7 +17,7 @@ Contoh di atas: HYPE/USDC, candle 1 jam, 26 Jun – 23 Des 2026, modal $1.000, t
 | beli langsung (hold) | 15,61 | $1.035,64 | +3,6% | -$202,00 |
 
 Grid zona di periode ini hanya sedikit di atas beli langsung, karena modalnya sudah hampir habis menjadi koin
-dalam sekitar dua minggu pertama. Periode, range, atau setoran yang berbeda bisa memberi urutan yang berbeda.
+dalam sekitar 10 hari pertama. Periode, range, atau setoran yang berbeda bisa memberi urutan yang berbeda.
 
 ---
 
