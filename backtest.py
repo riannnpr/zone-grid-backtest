@@ -24,6 +24,7 @@ import yaml
 API_URL = "https://api.hyperliquid.xyz/info"
 INTERVAL_MS = {"15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "2h": 7_200_000,
                "4h": 14_400_000, "8h": 28_800_000, "12h": 43_200_000, "1d": 86_400_000}
+MAX_CANDLES = 5000           # batas riwayat candle Hyperliquid per interval
 MIN_NOTIONAL = 10.2          # minimal nilai order Hyperliquid ($10) + sedikit cadangan
 WINDOW_MARGIN = 0.9995       # sama seperti bot: level harus sedikit di bawah harga
 
@@ -84,8 +85,11 @@ def fetch_candles(pair, interval, days, cache_dir="data"):
         raise SystemExit("tidak ada data candle (cek nama pair / interval)")
     have_days = (candles[-1][0] - candles[0][0]) / 86_400_000
     if have_days < days * 0.9:
-        print(f"ℹ️  Hyperliquid hanya menyimpan 5000 candle terakhir per interval: data {interval} "
-              f"tersedia ±{have_days:.0f} hari. Pakai interval lebih besar (mis. 4h) untuk periode lebih panjang.")
+        if len(candles) >= MAX_CANDLES * 0.98:
+            print(f"ℹ️  Hyperliquid hanya menyimpan {MAX_CANDLES} candle terakhir per interval: data {interval} "
+                  f"tersedia ±{have_days:.0f} hari. Pakai interval lebih besar (mis. 4h) untuk periode lebih panjang.")
+        else:
+            print(f"ℹ️  Data {pair} di Hyperliquid baru ada ±{have_days:.0f} hari (sejak pair ini diperdagangkan).")
     os.makedirs(cache_dir, exist_ok=True)
     save_csv(candles, os.path.join(cache_dir, f"{pair.replace('/', '-')}_{interval}.csv"))
     return candles, szd
@@ -145,7 +149,53 @@ def load_config(path):
     c.setdefault("profit_in", "coin")
     c.setdefault("max_layers", 25)
     c.setdefault("maker_fee", 0.0004)
+    check_config(c, path)
     return c
+
+
+def check_config(c, path):
+    """Tolak pengaturan yang tidak masuk akal dengan pesan jelas, supaya tidak menghasilkan angka yang menyesatkan."""
+    def bad(msg):
+        raise SystemExit(f"{path}: {msg}")
+
+    def number(v, label):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            bad(f"{label} harus angka, bukan {v!r}")
+        return v
+
+    for k in ("range_top", "range_bottom", "budget_usdc", "max_layers", "maker_fee"):
+        number(c[k], k)
+    step_key = "step" if c.get("step") else "step_pct"
+    if number(c[step_key], step_key) <= 0:
+        bad(f"{step_key} harus lebih dari 0")
+    if not c["range_top"] > c["range_bottom"] > 0:
+        bad("range_top harus lebih besar dari range_bottom, dan keduanya di atas 0")
+    if c["budget_usdc"] <= 0:
+        bad("budget_usdc harus lebih dari 0")
+    if c["max_layers"] < 1:
+        bad("max_layers minimal 1")
+    if not 0 <= c["maker_fee"] < 0.1:
+        bad("maker_fee ditulis sebagai pecahan, mis. 0.0004 untuk 0,04%")
+    if c["profit_in"] not in ("coin", "usdc"):
+        bad("profit_in harus coin atau usdc")
+    if not isinstance(c["zones"], list) or not c["zones"]:
+        bad("zones minimal berisi 1 zona")
+    for i, z in enumerate(c["zones"], 1):
+        for k in ("from", "to", "sell_pct", "usdc"):
+            if not isinstance(z, dict) or k not in z:
+                bad(f"zona {i}: '{k}' belum diisi")
+            number(z[k], f"zona {i}: {k}")
+        if z["from"] > z["to"]:
+            bad(f"zona {i}: from harus lebih kecil dari to")
+        if not 0 < z["sell_pct"] <= 100:
+            bad(f"zona {i}: sell_pct harus di antara 0 dan 100")
+        if z["usdc"] <= 0:
+            bad(f"zona {i}: usdc harus lebih dari 0")
+
+
+def round_price(p):
+    """Harga order di Hyperliquid: maksimal 5 angka penting, tapi harga bulat selalu boleh."""
+    return float(round(p)) if p >= 10_000 else float(f"{p:.5g}")
 
 
 def standard_variant(cfg):
@@ -167,6 +217,7 @@ class ZoneGrid:
         self.cfg, self.name = cfg, cfg["name"]
         self.lot = 10 ** (-sz_decimals); self.lot_dec = sz_decimals
         self.fee = float(cfg["maker_fee"])
+        self.warn = set()
         self.levels = self._levels()
         self.lv = {p: {"state": "idle"} for p in self.levels}
         self.cash = 0.0          # USDC bebas (belum dipesan buy)
@@ -176,20 +227,37 @@ class ZoneGrid:
         self.buys = 0
         self.invested = 0.0
         self.realized_usdc = 0.0
-        self.warn = set()
+        self._check_zones()
 
     # --- bentuk grid ---------------------------------------------------------
     def _levels(self):
-        c, out, i = self.cfg, [], 0
+        c, out, i, no_zone = self.cfg, [], 0, 0
         while i < 10000:
             p = c["range_top"] - i * c["step"] if c.get("step") else c["range_top"] / ((1 + c["step_pct"] / 100) ** i)
             if p < c["range_bottom"] - 1e-12:
                 break
-            p = float(f"{p:.6g}")
+            p = round_price(p)
             if self.zone(p):
                 out.append(p)
+            else:
+                no_zone += 1
             i += 1
+        if not out:
+            raise SystemExit(f"{self.name}: tidak ada level di dalam zona, cek range_top/range_bottom dan zones")
+        if no_zone:
+            self.warn.add(f"{no_zone} level di dalam range tidak masuk zona mana pun, jadi tidak dipakai")
         return sorted(set(out))
+
+    def _check_zones(self):
+        """TP di bawah minimal order dinaikkan, jadi porsi jual sebenarnya lebih besar dari sell_pct."""
+        if self.cfg["profit_in"] != "coin":
+            return
+        for z in self.cfg["zones"]:
+            usdc = max(float(z["usdc"]), MIN_NOTIONAL)
+            if usdc * z["sell_pct"] / 100 < MIN_NOTIONAL:
+                self.warn.add(f"zona {z['from']:g}-{z['to']:g}: jual {z['sell_pct']:g}% dari ${usdc:g} di bawah minimal "
+                              f"order, jadi yang terjual ±{MIN_NOTIONAL / usdc * 100:.0f}%. Untuk {z['sell_pct']:g}% "
+                              f"butuh usdc ≥ {math.ceil(MIN_NOTIONAL * 100 / z['sell_pct'])}")
 
     def zone(self, p):
         for z in self.cfg["zones"]:
@@ -199,7 +267,7 @@ class ZoneGrid:
 
     def tp_price(self, p):
         c = self.cfg
-        return float(f"{(p + c['step']) if c.get('step') else p * (1 + c['step_pct'] / 100):.6g}")
+        return round_price((p + c["step"]) if c.get("step") else p * (1 + c["step_pct"] / 100))
 
     def floor_lot(self, x): return round(math.floor(x / self.lot + 1e-9) * self.lot, self.lot_dec)
     def ceil_lot(self, x): return round(math.ceil(x / self.lot - 1e-9) * self.lot, self.lot_dec)
@@ -320,8 +388,13 @@ def run(strategies, candles, start_cash, deposit=0.0, deposit_every_days=7):
         s.deposit(start_cash, candles[0][1])
         s.curve = []
         s.worst = 0.0
+    prev_close = None
     for t, o, h, l, c in candles:
-        if next_dep is not None and t >= next_dep:
+        if prev_close is not None and o != prev_close:   # harga melompat antar candle: order yang dilewati tetap terisi
+            for s in strategies:
+                s.move(prev_close, o)
+        prev_close = c
+        while next_dep is not None and t >= next_dep:    # while: satu candle bisa mencakup beberapa jadwal setoran
             for s in strategies:
                 s.deposit(deposit, o)
             next_dep += deposit_every_days * 86_400_000
@@ -331,9 +404,8 @@ def run(strategies, candles, start_cash, deposit=0.0, deposit_every_days=7):
             for a, b in zip(pts, pts[1:]):
                 s.move(a, b)
                 s.refresh(b)
-            v = s.value(c)
-            s.curve.append((t, v, s.invested, c))
-            s.worst = min(s.worst, v - s.invested)
+                s.worst = min(s.worst, s.value(b) - s.invested)
+            s.curve.append((t, s.value(c), s.invested, c, s.coin))
     return strategies
 
 
@@ -355,14 +427,19 @@ def summarize(s, last_price):
     }
 
 
-def fmt_money(x): return f"${x:,.2f}"
+def fmt_money(x): return f"-${-x:,.2f}" if x < 0 else f"${x:,.2f}"
+
+
+def fmt_price(x):
+    """Harga koin murah butuh lebih banyak desimal: 0.0025697, bukan 0.00."""
+    return f"${x:,.2f}" if x >= 1 else f"${x:.4g}"
 
 
 def print_table(rows, base):
     print()
     hdr = ["Strategi", f"{base}", "USDC", "Harga rata2", "Nilai akhir", "Hasil", "Rugi terdalam", "Buy", "Siklus"]
     data = [[r["strategi"], f"{r['koin']:.4f}", fmt_money(r["usdc"]),
-             fmt_money(r["harga_rata2"]) if r["harga_rata2"] else "-", fmt_money(r["nilai_akhir"]),
+             fmt_price(r["harga_rata2"]) if r["harga_rata2"] and r["harga_rata2"] > 0 else "-", fmt_money(r["nilai_akhir"]),
              f"{r['hasil_pct']:+.1f}%", fmt_money(r["rugi_terdalam"]), str(r["beli_terisi"]), str(r["siklus_tp"])]
             for r in rows]
     w = [max(len(h), *(len(d[i]) for d in data)) for i, h in enumerate(hdr)]
@@ -373,7 +450,12 @@ def print_table(rows, base):
     print()
 
 
-def save_outputs(strategies, rows, out_dir, title):
+# warna aman untuk buta warna; pola garis berbeda supaya garis yang berimpit tetap terlihat
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+LINESTYLES = ["-", (0, (6, 2)), "-", (0, (2, 1.5))]
+
+
+def save_outputs(strategies, rows, out_dir, title, base):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "ringkasan.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -381,7 +463,7 @@ def save_outputs(strategies, rows, out_dir, title):
     with open(os.path.join(out_dir, "kurva_nilai.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["time", "harga"] + [s.name for s in strategies] + ["modal_masuk"])
-        for i, (t, _, inv, price) in enumerate(strategies[0].curve):
+        for i, (t, _, inv, price, _) in enumerate(strategies[0].curve):
             w.writerow([datetime.fromtimestamp(t / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M"), price]
                        + [round(s.curve[i][1], 4) for s in strategies] + [round(inv, 2)])
     try:
@@ -393,15 +475,24 @@ def save_outputs(strategies, rows, out_dir, title):
         print("ℹ️  matplotlib tidak terpasang -> grafik dilewati (pip install matplotlib)")
         return None
     ts = [datetime.fromtimestamp(x[0] / 1000, timezone.utc) for x in strategies[0].curve]
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11, 7), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
-    for s in strategies:
-        ax1.plot(ts, [x[1] for x in s.curve], label=s.name, linewidth=1.6)
-    ax1.plot(ts, [x[2] for x in strategies[0].curve], label="modal masuk", color="#888", linestyle="--", linewidth=1)
-    ax1.set_ylabel("Nilai portofolio (USDC)"); ax1.legend(loc="upper left", frameon=False); ax1.grid(alpha=.25)
-    ax1.set_title(title)
-    ax2.plot(ts, [x[3] for x in strategies[0].curve], color="#444", linewidth=1)
-    ax2.set_ylabel("Harga"); ax2.grid(alpha=.25)
-    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%d %b %y"))
+    fig, axes = plt.subplots(3, 1, figsize=(11, 9.5), sharex=True, gridspec_kw={"height_ratios": [2, 1.4, 1]})
+    ax_value, ax_coin, ax_price = axes
+    for i, s in enumerate(strategies):
+        style = {"color": COLORS[i % len(COLORS)], "linestyle": LINESTYLES[i % len(LINESTYLES)], "linewidth": 1.6}
+        ax_value.plot(ts, [x[1] for x in s.curve], label=s.name, **style)
+        ax_coin.plot(ts, [x[4] for x in s.curve], **style)
+    ax_value.plot(ts, [x[2] for x in strategies[0].curve], label="modal masuk", color="#888", linestyle="--", linewidth=1)
+    ax_price.plot(ts, [x[3] for x in strategies[0].curve], color="#444", linewidth=1)
+    ax_value.set_title(title, loc="left", pad=28)
+    ax_value.set_ylabel("Nilai portofolio (USDC)")
+    ax_coin.set_ylabel(f"Koin terkumpul ({base})")
+    ax_price.set_ylabel("Harga (USDC)")
+    ax_value.legend(loc="lower left", bbox_to_anchor=(0, 1), ncol=len(strategies) + 1, frameon=False, fontsize=9,
+                    borderaxespad=0.2)
+    for ax in axes:
+        ax.grid(alpha=.25)
+        ax.spines[["top", "right"]].set_visible(False)
+    ax_price.xaxis.set_major_formatter(mdates.DateFormatter("%d %b %y"))
     fig.tight_layout()
     path = os.path.join(out_dir, "grafik.png")
     fig.savefig(path, dpi=130); plt.close(fig)
@@ -423,6 +514,9 @@ def main(argv=None):
     ap.add_argument("--out", default="results", help="folder hasil (default: results)")
     a = ap.parse_args(argv)
 
+    if a.days <= 0 or a.deposit < 0 or a.deposit_every <= 0 or (a.cash is not None and a.cash <= 0):
+        ap.error("--days, --cash dan --deposit-every harus lebih dari 0, --deposit tidak boleh negatif")
+
     cfgs = [load_config(p) for p in a.config]
     pair = a.coin or cfgs[0].get("pair", "HYPE/USDC")
     if a.csv:
@@ -439,7 +533,8 @@ def main(argv=None):
 
     strategies = [ZoneGrid(c, szd) for c in cfgs]
     if not a.no_baseline:
-        strategies.append(ZoneGrid(standard_variant(cfgs[0]), szd))
+        if cfgs[0]["profit_in"] != "usdc":           # config "usdc" sudah menjual 100%, hasilnya akan kembar
+            strategies.append(ZoneGrid(standard_variant(cfgs[0]), szd))
         strategies.append(BuyAndHold(float(cfgs[0]["maker_fee"])))
     run(strategies, candles, cash, a.deposit, a.deposit_every)
 
@@ -457,7 +552,7 @@ def main(argv=None):
             print(f"⚠️  {s.name}: {w}")
     print("Catatan: 'Rugi terdalam' = selisih terburuk nilai portofolio vs modal yang sudah masuk.")
     print("         Simulasi pakai candle (bukan tick); hasil nyata bisa sedikit berbeda.")
-    png = save_outputs(strategies, rows, a.out, f"{base}: {d0} – {d1}")
+    png = save_outputs(strategies, rows, a.out, f"{base}: {d0} – {d1}", base)
     print(f"\nHasil disimpan di folder '{a.out}': ringkasan.csv, kurva_nilai.csv" + (", grafik.png" if png else ""))
     return rows
 
