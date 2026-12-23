@@ -3,6 +3,9 @@
 Backtest a **zone-based accumulation grid** on historical prices and compare it with a standard grid and simple buy & hold.
 *Uji grid akumulasi per zona di data harga historis — bandingkan dengan grid biasa dan beli langsung.*
 
+> **Hanya untuk dilihat.** Dilarang menyalin atau memakai kode ini tanpa izin tertulis. Lihat [LICENSE](LICENSE).
+> *View only: no copying or use without written permission.*
+
 Built for spot grid bots on **Hyperliquid**, but works with any price data (CSV).
 
 ![Contoh hasil: HYPE 26 Jun – 23 Des 2026, modal $1000](grafik.png)
@@ -140,7 +143,10 @@ Tes tidak membutuhkan internet.
 
 ## Lisensi
 
-MIT © 2026 riannnpr
+© 2026 Rian, X [@riannnpr](https://x.com/riannnpr). Semua hak dilindungi.
+
+Kode ini hanya boleh dilihat. Menyalin, memakai, mengubah, membagikan, atau menjualnya butuh izin tertulis.
+Lihat [LICENSE](LICENSE).
 
 ---
 
