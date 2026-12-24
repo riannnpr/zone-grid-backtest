@@ -59,20 +59,9 @@ Hasilnya:
 File `results/grafik.png` menampilkan nilai portofolio, jumlah koin terkumpul, dan harga,
 `results/ringkasan.csv` berisi tabel di atas, dan `results/kurva_nilai.csv` berisi nilai per candle.
 
-## Pasang & jalankan (Windows)
+## Pilihan pengujian
 
-1. Install Python 3.10+ dari python.org (centang *Add python.exe to PATH*)
-2. Double-click `install.bat`
-3. Double-click `contoh.bat` → membandingkan zona 50/75/100 vs 30/60/100 di HYPE 180 hari terakhir
-
-Atau lewat terminal:
-
-```
-python backtest.py --config configs/hype_zona.yaml --config configs/hype_zona_30_60_100.yaml --days 180
-python backtest.py --config configs/hype_zona.yaml --interval 4h --days 365 --deposit 200 --deposit-every 7
-python backtest.py --config configs/pump_usdc.yaml --days 90
-python backtest.py --config configs/hype_zona.yaml --csv harga_saya.csv
-```
+Bagian ini menjelaskan apa saja yang bisa diatur di alat ini. Menjalankannya butuh izin tertulis, lihat [Lisensi](#lisensi).
 
 | Opsi | Keterangan |
 |---|---|
@@ -109,8 +98,6 @@ max_layers: 25           # maksimal buy terpasang di bawah harga
 maker_fee: 0.0004
 ```
 
-Pengguna SpotGrid bisa langsung memakai `pairs\HYPE.yaml` miliknya.
-
 ## Aturan simulasi
 
 - Level dibuat dari `range_top` turun ke `range_bottom`. Buy hanya dipasang di `max_layers` level terdekat **di bawah** harga.
@@ -126,18 +113,14 @@ Pengguna SpotGrid bisa langsung memakai `pairs\HYPE.yaml` miliknya.
 
 ## Keterbatasan
 
-- Ini simulasi berbasis **candle**, bukan tick. Pergerakan di dalam candle hanya diperkirakan, jadi gunakan interval
-  yang cukup kecil dibanding step grid (mis. step $0,5 di HYPE → pakai `1h`).
+- Ini simulasi berbasis **candle**, bukan tick. Pergerakan di dalam candle hanya diperkirakan, jadi hasilnya
+  lebih bisa dipercaya kalau interval cukup kecil dibanding step grid (mis. `1h` untuk step $0,5 di HYPE).
 - Tidak menghitung slippage, order yang ditolak, atau downtime bot.
 - Hasil masa lalu tidak menjamin hasil masa depan.
 
 ## Tes
 
-```
-python tests/test_engine.py
-```
-
-Mengecek akuntansi USDC & koin di setiap langkah (8 seed acak × 3000 candle + setoran), kasus hitungan tangan,
+`tests/test_engine.py` mengecek akuntansi USDC & koin di setiap langkah (8 seed acak × 3000 candle + setoran), kasus hitungan tangan,
 lompatan harga, setoran, pemeriksaan config, pembacaan config SpotGrid, CSV, dan parsing data Hyperliquid.
 Tes tidak membutuhkan internet.
 
